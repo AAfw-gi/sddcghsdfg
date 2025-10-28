@@ -1,0 +1,1273 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>《高天天天翔》情绪可视化分析</title>
+  <!-- 引入外部资源 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+  <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+  
+  <!-- Tailwind配置 -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#1E40AF', // 深蓝色主题
+            secondary: '#3B82F6', // 中蓝色
+            accent: '#F97316', // 橙色强调
+            neutral: '#1F2937', // 深灰色
+            light: '#F3F4F6', // 浅灰色
+            emotion: {
+              admiration: '#3B82F6', // 敬佩 - 蓝色
+              trust: '#2563EB',     // 信任 - 深蓝色
+              disappointment: '#F97316', // 失望 - 橙色
+              anger: '#EF4444',     // 愤怒 - 红色
+              surprise: '#8B5CF6',  // 惊讶 - 紫色
+              confusion: '#6B7280', // 困惑 - 灰色
+              calm: '#10B981'       // 平静 - 绿色
+            }
+          },
+          fontFamily: {
+            sans: ['"Noto Sans SC"', 'system-ui', 'sans-serif'],
+            display: ['"Montserrat"', 'sans-serif']
+          },
+          animation: {
+            'fade-in': 'fadeIn 0.8s ease-out forwards',
+            'slide-in': 'slideIn 0.8s ease-out forwards',
+            'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite'
+          },
+          keyframes: {
+            fadeIn: {
+              '0%': { opacity: '0' },
+              '100%': { opacity: '1' }
+            },
+            slideIn: {
+              '0%': { transform: 'translateY(20px)', opacity: '0' },
+              '100%': { transform: 'translateY(0)', opacity: '1' }
+            }
+          }
+        }
+      }
+    }
+  </script>
+  
+  <!-- 自定义工具类 -->
+  <style type="text/tailwindcss">
+    @layer utilities {
+      .content-auto { content-visibility: auto; }
+      .chart-container { 
+        @apply relative w-full h-[400px] bg-white rounded-lg shadow-lg p-4 md:p-6 mb-6 border border-gray-200;
+      }
+      .btn-primary {
+        @apply bg-primary hover:bg-primary/90 text-white font-bold py-2 px-4 rounded-md transition-all duration-300 shadow-md hover:shadow-lg flex items-center gap-2;
+      }
+      .btn-secondary {
+        @apply bg-secondary hover:bg-secondary/90 text-white font-bold py-2 px-4 rounded-md transition-all duration-300 shadow-md hover:shadow-lg flex items-center gap-2;
+      }
+      .card {
+        @apply bg-white rounded-lg p-5 border border-gray-200 shadow-md hover:shadow-lg transition-all duration-300;
+      }
+      .timeline-item {
+        @apply relative pl-6 pb-6 before:absolute before:left-0 before:top-1 before:w-4 before:h-4 before:rounded-full before:bg-primary before:z-10 before:content-[''] after:absolute after:left-2 after:top-5 after:w-0.5 after:h-[calc(100%-20px)] after:bg-gray-300 after:content-[''];
+      }
+      .timeline-item:last-child {
+        @apply after:hidden;
+      }
+      .emotion-badge {
+        @apply inline-block px-3 py-1 rounded-full text-sm font-medium mr-2 mb-2;
+      }
+      .character-card {
+        @apply bg-gradient-to-br from-white to-blue-50 rounded-lg p-5 border border-blue-100 shadow-md hover:shadow-lg transition-all duration-300 relative overflow-hidden;
+      }
+      .character-card::before {
+        content: '';
+        @apply absolute top-0 left-0 w-2 h-full bg-primary;
+      }
+      .scene-card {
+        @apply bg-white rounded-lg overflow-hidden shadow-md hover:shadow-lg transition-all duration-300 border border-gray-200;
+      }
+      .scene-card.active {
+        @apply border-primary;
+      }
+      .scene-card.active .scene-header {
+        @apply bg-primary text-white;
+      }
+      .scene-header {
+        @apply bg-gray-100 p-4 font-bold text-lg transition-colors duration-300 cursor-pointer;
+      }
+      .scene-content {
+        @apply p-4;
+      }
+    }
+  </style>
+  
+  <!-- 额外样式 -->
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&family=Montserrat:wght@500;600;700&display=swap');
+    
+    body {
+      background-color: #F9FAFB;
+      background-image: 
+        radial-gradient(circle at 10% 20%, rgba(59, 130, 246, 0.05) 0%, transparent 20%),
+        radial-gradient(circle at 90% 80%, rgba(249, 115, 22, 0.05) 0%, transparent 20%);
+      background-attachment: fixed;
+    }
+    
+    /* 滚动条美化 */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #F3F4F6; }
+    ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+    
+    /* 图表动画 */
+    .chart-animate {
+      opacity: 0;
+      transform: translateY(20px);
+      transition: opacity 0.8s ease-out, transform 0.8s ease-out;
+    }
+    .chart-animate.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    
+    /* 情绪指示器 */
+    .emotion-indicator {
+      position: relative;
+      height: 4px;
+      background: linear-gradient(to right, #3B82F6, #F97316);
+      border-radius: 2px;
+      margin: 8px 0;
+    }
+    
+    .emotion-indicator::before {
+      content: '';
+      position: absolute;
+      top: -6px;
+      width: 16px;
+      height: 16px;
+      background-color: #3B82F6;
+      border-radius: 50%;
+      transform: translateX(-50%);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.3);
+      transition: all 0.5s ease;
+    }
+    
+    .emotion-indicator.admiration::before { left: 20%; background-color: #3B82F6; }
+    .emotion-indicator.trust::before { left: 35%; background-color: #2563EB; }
+    .emotion-indicator.confusion::before { left: 50%; background-color: #6B7280; }
+    .emotion-indicator.disappointment::before { left: 70%; background-color: #F97316; }
+    .emotion-indicator.anger::before { left: 90%; background-color: #EF4444; }
+  </style>
+</head>
+
+<body class="text-neutral font-sans">
+  <!-- 顶部导航 -->
+  <header class="sticky top-0 z-50 bg-white shadow-md border-b border-gray-200">
+    <div class="container mx-auto px-4 py-3 flex flex-col md:flex-row justify-between items-center gap-4">
+      <div class="flex items-center gap-3">
+        <i class="fa fa-film text-primary text-2xl"></i>
+        <h1 class="text-xl md:text-2xl font-display font-bold">《高天天天翔》情绪可视化分析</h1>
+      </div>
+      <nav class="flex flex-wrap gap-3 md:gap-6">
+        <a href="#characters" class="hover:text-primary transition-colors flex items-center gap-1">
+          <i class="fa fa-users"></i> 人物介绍
+        </a>
+        <a href="#scene1" class="hover:text-primary transition-colors flex items-center gap-1">
+          <i class="fa fa-line-chart"></i> 场景一分析
+        </a>
+        <a href="#scene2" class="hover:text-primary transition-colors flex items-center gap-1">
+          <i class="fa fa-bar-chart"></i> 场景二分析
+        </a>
+        <a href="#comparison" class="hover:text-primary transition-colors flex items-center gap-1">
+          <i class="fa fa-area-chart"></i> 情绪对比
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container mx-auto px-4 py-8 md:py-12">
+    <!-- 项目简介 -->
+    <section class="mb-12 text-center">
+      <div class="max-w-3xl mx-auto">
+        <h2 class="text-3xl md:text-4xl font-display font-bold text-primary mb-4">短剧《高天天天翔》情绪可视化分析</h2>
+        <p class="text-gray-600 text-lg">本分析聚焦于剧中两个关键场景，通过可视化图表展示主角天翔的情绪变化，揭示人物关系转变和剧情张力。</p>
+      </div>
+    </section>
+
+    <!-- 人物介绍 -->
+    <section id="characters" class="mb-16">
+      <h2 class="text-2xl md:text-3xl font-display font-bold text-primary mb-8 text-center">主要人物介绍</h2>
+      
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <!-- 天翔 -->
+        <div class="character-card animate-fade-in">
+          <div class="flex justify-between items-start mb-4">
+            <h3 class="text-xl font-bold text-primary">高天天翔</h3>
+            <span class="bg-blue-100 text-primary px-3 py-1 rounded-full text-sm font-medium">主角</span>
+          </div>
+          <div class="flex items-center gap-4 mb-4">
+            <div class="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center text-primary text-2xl">
+              <i class="fa fa-user"></i>
+            </div>
+            <div>
+              <p class="text-sm text-gray-500">年龄：25岁</p>
+              <p class="text-sm text-gray-500">职位：销售助理</p>
+              <p class="text-sm text-gray-500">性格：正直、勤奋、有原则</p>
+            </div>
+          </div>
+          <p class="text-gray-700 mb-4">天翔是一个刚入职不久的销售助理，工作认真负责，对师傅充满敬佩和信任。他坚守职业道德，看不惯职场中的不正之风。</p>
+          <div class="flex flex-wrap">
+            <span class="emotion-badge bg-blue-100 text-blue-800">正直</span>
+            <span class="emotion-badge bg-blue-100 text-blue-800">勤奋</span>
+            <span class="emotion-badge bg-blue-100 text-blue-800">信任</span>
+            <span class="emotion-badge bg-blue-100 text-blue-800">原则性强</span>
+          </div>
+        </div>
+        
+        <!-- 师傅 -->
+        <div class="character-card animate-fade-in" style="animation-delay: 0.2s;">
+          <div class="flex justify-between items-start mb-4">
+            <h3 class="text-xl font-bold text-primary">师傅</h3>
+            <span class="bg-purple-100 text-purple-800 px-3 py-1 rounded-full text-sm font-medium">导师</span>
+          </div>
+          <div class="flex items-center gap-4 mb-4">
+            <div class="w-16 h-16 bg-purple-100 rounded-full flex items-center justify-center text-purple-600 text-2xl">
+              <i class="fa fa-user-circle"></i>
+            </div>
+            <div>
+              <p class="text-sm text-gray-500">年龄：40岁</p>
+              <p class="text-sm text-gray-500">职位：销售经理</p>
+              <p class="text-sm text-gray-500">性格：经验丰富、城府深、双面性</p>
+            </div>
+          </div>
+          <p class="text-gray-700 mb-4">师傅是公司的销售明星，经验丰富，起初对天翔悉心指导，展现出专业能力和领导魅力。但在面对利益诱惑时，暴露出道德妥协的一面。</p>
+          <div class="flex flex-wrap">
+            <span class="emotion-badge bg-purple-100 text-purple-800">经验丰富</span>
+            <span class="emotion-badge bg-purple-100 text-purple-800">城府深</span>
+            <span class="emotion-badge bg-purple-100 text-purple-800">双面性</span>
+            <span class="emotion-badge bg-purple-100 text-purple-800">善于权谋</span>
+          </div>
+        </div>
+        
+        <!-- 小周 -->
+        <div class="character-card animate-fade-in" style="animation-delay: 0.4s;">
+          <div class="flex justify-between items-start mb-4">
+            <h3 class="text-xl font-bold text-primary">小周</h3>
+            <span class="bg-orange-100 text-orange-800 px-3 py-1 rounded-full text-sm font-medium">同事</span>
+          </div>
+          <div class="flex items-center gap-4 mb-4">
+            <div class="w-16 h-16 bg-orange-100 rounded-full flex items-center justify-center text-orange-600 text-2xl">
+              <i class="fa fa-user-o"></i>
+            </div>
+            <div>
+              <p class="text-sm text-gray-500">年龄：28岁</p>
+              <p class="text-sm text-gray-500">职位：销售代表</p>
+              <p class="text-sm text-gray-500">性格：功利、投机、缺乏原则</p>
+            </div>
+          </div>
+          <p class="text-gray-700 mb-4">小周是天翔的同事，入职时间较长，熟悉公司运作。他利用职务之便收取回扣，代表了职场中的不良风气，是引发天翔与师傅矛盾的关键人物。</p>
+          <div class="flex flex-wrap">
+            <span class="emotion-badge bg-orange-100 text-orange-800">功利</span>
+            <span class="emotion-badge bg-orange-100 text-orange-800">投机</span>
+            <span class="emotion-badge bg-orange-100 text-orange-800">缺乏原则</span>
+            <span class="emotion-badge bg-orange-100 text-orange-800">职场老油条</span>
+          </div>
+        </div>
+      </div>
+      
+      <!-- 人物关系图 -->
+      <div class="mt-12 card p-6">
+        <h3 class="text-xl font-bold text-primary mb-6 text-center">人物关系图</h3>
+        <div class="relative h-[300px] flex items-center justify-center">
+          <!-- 中心连接线 -->
+          <div class="absolute w-1/2 h-1 bg-gray-300"></div>
+          
+          <!-- 天翔 -->
+          <div class="absolute left-1/2 top-1/4 transform -translate-x-1/2 bg-white p-4 rounded-lg shadow-md border border-blue-200">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center text-primary">
+                <i class="fa fa-user"></i>
+              </div>
+              <div>
+                <h4 class="font-bold">高天天翔</h4>
+                <p class="text-xs text-gray-500">主角</p>
+              </div>
+            </div>
+          </div>
+          
+          <!-- 师傅 -->
+          <div class="absolute left-1/4 top-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-white p-4 rounded-lg shadow-md border border-purple-200">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 bg-purple-100 rounded-full-full flex items-center justify-center text-purple-600">
+                <i class="fa fa-user-circle"></i>
+              </div>
+              <div>
+                <h4 class="font-bold">师傅</h4>
+                <p class="text-xs text-gray-500">导师</p>
+              </div>
+            </div>
+            <!-- 连接线 -->
+            <div class="absolute top-1/2 right-0 w-[calc(25vw-4rem)] h-0.5 bg-blue-300 transform translate-x-full -translate-y-1/2"></div>
+            <div class="absolute top-1/2 right-0 w-4 h-4 bg-blue-300 rounded-full transform translate-x-full -translate-y-1/2"></div>
+          </div>
+          
+          <!-- 小周 -->
+          <div class="absolute left-3/4 top-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-white p-4 rounded-lg shadow shadow shadow shadow shadow shadow-md border border-orange-200">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 bg-orange-100 rounded-full flex items-center-center justify-center text-orange-600">
+                <i class="fa fa-user-o"></i>
+              </div>
+              <div>
+                <h4 class="font-bold">小周</h4>
+                <p class="text-xs text-gray-500">同事</p>
+              </div>
+            </div>
+            <!-- 连接线 -->
+            <div class="absolute top-1/2 left-0 w-[calc(25vw-4rem)] h-0.5 bg-orange-300 transform -translate-x-full -translate-y-1/2"></div>
+            <div class="absolute top-1/2 left-0 w-4 h-4 bg-orange-300 rounded-full transform -translate-x-full -translate-y-1/2"></div>
+          </div>
+          
+          <!-- 关系标签 -->
+          <div class="absolute left-1/4 top-[calc(50%+60px)] transform -translate-x-1/2 bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-sm">
+            敬佩 → 失望
+          </div>
+          <div class="absolute left-3/4 top-[calc(50%+60px)] transform -translate-x-1/2 bg-orange-100 text-orange-800 px-3 py-1 rounded-full text-sm">
+            发现 → 举报
+          </div>
+          <div class="absolute left-1/2 top-[calc(25%+80px)] transform -translate-x-1/2 bg-purple-100 text-purple-800 px-3 py-1 rounded-full text-sm">
+            包庇
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 场景一分析 -->
+    <section id="scene1" class="mb-16">
+      <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
+        <h2 class="text-2xl md:text-3xl font-display font-bold text-primary">场景一：师徒关系的建立与考验</h2>
+        <div class="flex gap-3">
+          <button id="download-scene1" class="btn-primary">
+            <i class="fa fa-download"></i> 下载图表
+          </button>
+          <button id="reset-scene1" class="btn-secondary">
+            <i class="fa fa-refresh"></i> 重置
+          </button>
+        </div>
+      </div>
+      
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- 左侧时间线 -->
+        <div class="card lg:col-span-1">
+          <h3 class="text-xl font-bold text-primary mb-6">剧情时间线</h3>
+          
+          <div class="timeline-item">
+            <h4 class="font-bold text-primary">场景1-1：业绩奖励</h4>
+            <p class="text-gray-700 text-sm mb-2">师傅因天翔业绩优异，在团队面前表扬天翔，并赠送一块名贵手表作为奖励。</p>
+            <div class="flex flex-wrap gap-1 mt-2">
+              <span class="emotion-badge bg-blue-100 text-blue-800">惊讶</span>
+              <span class="emotion-badge bg-blue-100 text-blue-800">感激</span>
+              <span class="emotion-badge bg-blue-100 text-blue-800">敬佩</span>
+            </div>
+          </div>
+          
+          <div class="timeline-item">
+            <h4 class="font-bold text-primary">场景1-2：失误暴露</h4>
+            <p class="text-gray-700 text-sm mb-2">师傅接到客户投诉，发现天翔在处理一笔重要订单时出现严重失误，可能导致公司损失。</p>
+            <div class="flex flex-wrap gap-1 mt-2">
+              <span class="emotion-badge bg-yellow-100 text-yellow-800">紧张</span>
+              <span class="emotion-badge bg-yellow-100 text-yellow-800">恐惧</span>
+              <span class="emotion-badge bg-yellow-100 text-yellow-800">愧疚</span>
+            </div>
+          </div>
+          
+          <div class="timeline-item">
+            <h4 class="font-bold text-primary">场景1-3：严厉批评</h4>
+            <p class="text-gray-700 text-sm mb-2">师傅在办公室对天翔破口大骂，指责他的粗心大意和不负责任，情绪非常激动。</p>
+            <div class="flex flex-wrap gap-1 mt-2">
+              <span class="emotion-badge bg-red-100 text-red-800">害怕</span>
+              <span class="emotion-badge bg-red-100 text-red-800">羞愧</span>
+              <span class="emotion-badge bg-red-100 text-red-800">委屈</span>
+            </div>
+          </div>
+          
+          <div class="timeline-item">
+            <h4 class="font-bold text-primary">场景1-4：力挽狂澜</h4>
+            <p class="text-gray-700 text-sm mb-2">师傅冷静下来后，利用自己的人脉和经验，通宵工作，最终成功挽回了损失。</p>
+            <div class="flex flex-wrap gap-1 mt-2">
+              <span class="emotion-badge bg-green-100 text-green-800">感激</span>
+              <span class="emotion-badge bg-green-100 text-green-800">敬佩</span>
+              <span class="emotion-badge bg-green-100 text-green-800">安心</span>
+            </div>
+          </div>
+          
+          <div class="timeline-item">
+            <h4 class="font-bold text-primary">场景1-5：关系升华</h4>
+            <p class="text-gray-700 text-sm mb-2">天翔对师傅的专业能力和担当深感敬佩，两人关系更加紧密，天翔对师傅产生了完全的信任。</p>
+            <div class="flex flex-wrap gap-1 mt-2">
+              <span class="emotion-badge bg-blue-100 text-blue-800">信任</span>
+              <span class="emotion-badge bg-blue-100 text-blue-800">敬佩</span>
+              <span class="emotion-badge bg-blue-100 text-blue-800">忠诚</span>
+            </div>
+          </div>
+          
+          <div class="mt-6 p-4 bg-blue-50 rounded-lg">
+            <p class="text-sm font-bold text-primary mb-2">情绪变化特点</p>
+            <p class="text-gray-700 text-sm">天翔的情绪经历了从积极（惊讶、感激）到消极（恐惧、羞愧）再回到积极（敬佩、信任）的完整循环，情绪波动较大但最终趋于稳定积极。</p>
+          </div>
+        </div>
+        
+        <!-- 右侧图表 -->
+        <div class="lg:col-span-2">
+          <div class="chart-container" id="scene1-chart-container">
+            <canvas id="scene1-chart"></canvas>
+          </div>
+          
+          <!-- 情绪指示器 -->
+          <div class="card mt-6 p-6">
+            <h3 class="text-lg font-bold text-primary mb-4">天翔情绪变化指示器</h3>
+            <p class="text-gray-700 mb-4">拖动下方指示器查看天翔在不同时间点的情绪状态：</p>
+            
+            <div class="mb-6">
+              <div class="flex justify-between text-sm text-gray-500 mb-1">
+                <span>开始</span>
+                <span>场景1-1</span>
+                <span>场景1-2</span>
+                <span>场景1-3</span>
+                <span>场景1-4</span>
+                <span>场景1-5</span>
+                <span>结束</span>
+              </div>
+              <input type="range" min="0" max="100" value="0" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer" id="scene1-emotion-slider">
+            </div>
+            
+            <div class="emotion-indicator admiration" id="scene1-emotion-indicator"></div>
+            
+            <div class="mt-6 p-4 bg-white rounded-lg border border-gray-200">
+              <h4 class="font-bold text-primary mb-2" id="scene1-emotion-title">业绩奖励</h4>
+              <p class="text-gray-700" id="scene1-emotion-description">天翔因业绩优异获得师傅奖励，感到非常惊讶和感激，对师傅的敬佩之情油然而生。</p>
+              <div class="flex flex-wrap gap-2 mt-3" id="scene1-emotion-tags">
+                <span class="emotion-badge bg-blue-100 text-blue-800">惊讶</span>
+                <span class="emotion-badge bg-blue-100 text-blue-800">感激</span>
+                <span class="emotion-badge bg-blue-100 text-blue-800">敬佩</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 场景二分析 -->
+    <section id="scene2" class="mb-16">
+      <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
+        <h2 class="text-2xl md:text-3xl font-display font-bold text-primary">场景二：信任的崩塌与关系的破裂</h2>
+        <div class="flex gap-3">
+          <button id="download-scene2" class="btn-primary">
+            <i class="fa fa-download"></i> 下载图表
+          </button>
+          <button id="reset-scene2" class="btn-secondary">
+            <i class="fa fa-refresh"></i> 重置
+          </button>
+        </div>
+      </div>
+      
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- 左侧时间线 -->
+        <div class="card lg:col-span-1">
+          <h3 class="text-xl font-bold text-primary mb-6">剧情时间线</h3>
+          
+          <div class="timeline-item">
+            <h4 class="font-bold text-primary">场景2-1：发现问题</h4>
+            <p class="text-gray-700 text-sm mb-2">天翔在整理销售数据时，偶然发现同事小周利用职务之便收取客户回扣的证据。</p>
+            <div class="flex flex-wrap gap-1 mt-2">
+              <span class="emotion-badge bg-yellow-100 text-yellow-800">惊讶</span>
+              <span class="emotion-badge bg-yellow-100 text-yellow-800">困惑</span>
+              <span class="emotion-badge bg-yellow-100 text-yellow-800">怀疑</span>
+            </div>
+          </div>
+          
+          <div class="timeline-item">
+            <h4 class="font-bold text-primary">场景2-2：内心挣扎</h4>
+            <p class="text-gray-700 text-sm mb-2">天翔内心挣扎，一方面觉得应该揭发这种行为，另一方面又担心影响团队关系和自己的前途。</p>
+            <div class="flex flex-wrap gap-1 mt-2">
+              <span class="emotion-badge bg-purple-100 text-purple-800">矛盾</span>
+              <span class="emotion-badge bg-purple-100 text-purple-800">焦虑</span>
+              <span class="emotion-badge bg-purple-100 text-purple-800">犹豫</span>
+            </div>
+          </div>
+          
+          <div class="timeline-item">
+            <h4 class="font-bold text-primary">场景2-3：向师博汇报</h4>
+            <p class="text-gray-700 text-sm mb-2">基于对师傅的信任，天翔决定向师傅汇报小周的问题，期待师傅能够公正处理。</p>
+            <div class="flex flex-wrap gap-1 mt-2">
+              <span class="emotion-badge bg-blue-100 text-blue-800">信任</span>
+              <span class="emotion-badge bg-blue-100 text-blue-800">期待</span>
+              <span class="emotion-badge bg-blue-100 text-blue-800">紧张</span>
+            </div>
+          </div>
+          
+          <div class="timeline-item">
+            <h4 class="font-bold text-primary">场景2-4：师博的反应</h4>
+            <p class="text-gray-700 text-sm mb-2">出乎天翔意料，师傅没有生气，反而轻描淡写地解释小周的行为，甚至暗示这是行业潜规则。</p>
+            <div class="flex flex-wrap gap-1 mt-2">
+              <span class="emotion-badge bg-orange-100 text-orange-800">惊讶</span>
+              <span class="emotion-badge bg-orange-100 text-orange-800">困惑</span>
+              <span class="emotion-badge bg-orange-100 text-orange-800">失望</span>
+            </div>
+          </div>
+          
+          <div class="timeline-item">
+            <h4 class="font-bold text-primary">场景2-5：渐行渐远</h4>
+            <p class="text-gray-700 text-sm mb-2">天翔对师傅的反应感到失望，意识到师傅与自己的价值观存在严重分歧，两人关系开始疏远。</p>
+            <div class="flex flex-wrap gap-1 mt-2">
+              <span class="emotion-badge bg-red-100 text-red-800">失望</span>
+              <span class="emotion-badge bg-red-100 text-red-800">沮丧</span>
+              <span class="emotion-badge bg-red-100 text-red-800">疏远</span>
+            </div>
+          </div>
+          
+          <div class="mt-6 p-4 bg-orange-50 rounded-lg">
+            <p class="text-sm font-bold text-primary mb-2">情绪变化特点</p>
+            <p class="text-gray-700 text-sm">天翔的情绪从发现问题时的困惑，到汇报前的期待，最终转向失望和疏远，情绪整体呈下降趋势，且难以恢复。</p>
+          </div>
+        </div>
+        
+        <!-- 右侧图表 -->
+        <div class="lg:col-span-2">
+          <div class="chart-container" id="scene2-chart-container">
+            <canvas id="scene2-chart"></canvas>
+          </div>
+          
+          <!-- 情绪指示器 -->
+          <div class="card mt-6 p-6">
+            <h3 class="text-lg font-bold text-primary mb-4">天翔情绪变化指示器</h3>
+            <p class="text-gray-700 mb-4">拖动下方指示器查看天翔在不同时间点的情绪状态：</p>
+            
+            <div class="mb-6">
+              <div class="flex justify-between text-sm text-gray-500 mb-1">
+                <span>开始</span>
+                <span>场景2-1</span>
+                <span>场景2-2</span>
+                <span>场景2-3</span>
+                <span>场景2-4</span>
+                <span>场景2-5</span>
+                <span>结束</span>
+              </div>
+              <input type="range" min="0" max="100" value="0" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer" id="scene2-emotion-slider">
+            </div>
+            
+            <div class="emotion-indicator confusion" id="scene2-emotion-indicator"></div>
+            
+            <div class="mt-6 p-4 bg-white rounded-lg border border-gray-200">
+              <h4 class="font-bold text-primary mb-2" id="scene2-emotion-title">发现问题</h4>
+              <p class="text-gray-700" id="scene2-emotion-description">天翔发现小周收取回扣的证据，感到惊讶和困惑，开始怀疑职场中的潜规则。</p>
+              <div class="flex flex-wrap gap-2 mt-3" id="scene2-emotion-tags">
+                <span class="emotion-badge bg-yellow-100 text-yellow-800">惊讶</span>
+                <span class="emotion-badge bg-yellow-100 text-yellow-800">困惑</span>
+                <span class="emotion-badge bg-yellow-100 text-yellow-800">怀疑</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 情绪对比分析 -->
+    <section id="comparison" class="mb-16">
+      <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
+        <h2 class="text-2xl md:text-3xl font-display font-bold text-primary">天翔情绪对比分析</h2>
+        <div class="flex gap-3">
+          <button id="download-comparison" class="btn-primary">
+            <i class="fa fa-download"></i> 下载图表
+          </button>
+          <button id="reset-comparison" class="btn-secondary">
+            <i class="fa fa-refresh"></i> 重置
+          </button>
+        </div>
+      </div>
+      
+      <div class="card mb-8">
+        <div class="chart-container" id="comparison-chart-container">
+          <canvas id="comparison-chart"></canvas>
+        </div>
+      </div>
+      
+      <!-- 情绪转变动画 -->
+      <div class="card mb-8">
+        <h3 class="text-xl font-bold text-primary mb-6 text-center">天翔对师傅情绪转变动画</h3>
+        
+        <div class="flex justify-center mb-8">
+          <div class="relative w-full max-w-2xl h-16">
+            <!-- 情绪轴 -->
+            <div class="absolute top-1/2 left-0 right-0 h-2 bg-gradient-to-r from-blue-500 via-purple-500 to-orange-500 transform -translate-y-1/2 rounded-full"></div>
+            
+            <!-- 情绪点 -->
+            <div class="absolute top-1/2 w-6 h-6 bg-white border-4 border-blue-500 rounded-full transform -translate-x-1/2 -translate-y-1/2 shadow-lg" id="emotion-point" style="left: 10%;"></div>
+            
+            <!-- 情绪标签 -->
+            <div class="absolute top-full left-10% transform -translate-x-1/2 mt-2 text-center">
+              <div class="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-sm font-medium">敬佩</div>
+            </div>
+            <div class="absolute top-full left-50% transform -translate-x-1/2 mt-2 text-center">
+              <div class="bg-purple-100 text-purple-800 px-3 py-1 rounded-full text-sm font-medium">困惑</div>
+            </div>
+            <div class="absolute top-full left-90% transform -translate-x-1/2 mt-2 text-center">
+              <div class="bg-orange-100 text-orange-800 px-3 py-1 rounded-full text-sm font-medium">失望</div>
+            </div>
+          </div>
+        </div>
+        
+        <div class="flex justify-center">
+          <button id="play-animation" class="btn-primary">
+            <i class="fa fa-play"></i> 播放情绪转变动画
+          </button>
+        </div>
+        
+        <div class="mt-8 p-6 bg-white rounded-lg border border-gray-200">
+          <h4 class="font-bold text-primary mb-4" id="animation-description">
+            天翔最初对师傅充满敬佩，视其为榜样和导师。
+          </h4>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div>
+              <h5 class="font-bold text-gray-700 mb-2">情绪转变关键点：</h5>
+              <ul class="list-disc list-inside text-gray-700 space-y-2">
+                <li>场景一结束：完全信任师傅（情绪值：9/10）</li>
+                <li>发现小周问题：开始怀疑（情绪值：7/10）</li>
+                <li>向师傅汇报：期待公正处理（情绪值：6/10）</li>
+                <li>师傅包庇小周：信任开始崩塌（情绪值：3/10）</li>
+                <li>场景二结束：失望并疏远（情绪值：2/10）</li>
+              </ul>
+            </div>
+            <div>
+              <h5 class="font-bold text-gray-700 mb-2">情绪转变分析：</h5>
+              <p class="text-gray-700">
+                天翔对师傅的情绪转变呈现明显的下降趋势，从最初的高度敬佩和信任，到发现问题后的怀疑，再到最终的失望和疏远。
+                这种转变是由于师傅在面对道德考验时的妥协，与天翔的价值观产生了严重冲突。
+                与场景一中情绪的波动不同，场景二中的情绪下降更为持久且难以逆转，表明师徒关系的根本性破裂。
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- 总结分析 -->
+      <div class="card">
+        <h3 class="text-xl font-bold text-primary mb-6">总结分析</h3>
+        
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+          <div>
+            <h4 class="font-bold text-gray-800 mb-3 flex items-center">
+              <i class="fa fa-line-chart text-primary mr-2"></i> 情绪变化模式对比
+            </h4>
+            <div class="space-y-4">
+              <div class="p-4 bg-blue-50 rounded-lg">
+                <h5 class="font-bold text-primary mb-2">场景一：波动上升模式</h5>
+                <p class="text-gray-700">
+                  天翔的情绪经历了"积极-消极-积极"的波动过程，最终情绪状态高于初始状态。
+                  这种模式表明，尽管经历了挫折和批评，但最终的积极结果（师傅的帮助和问题的解决）
+                  强化了天翔对师傅的信任和敬佩，使师徒关系得到升华。
+                </p>
+              </div>
+              <div class="p-4 bg-orange-50 rounded-lg">
+                <h5 class="font-bold text-primary mb-2">场景二：持续下降模式</h5>
+                <p class="text-gray-700">
+                  天翔的情绪呈现持续下降趋势，从困惑、怀疑到失望、疏远，最终情绪状态远低于初始状态。
+                  这种模式表明，师傅的行为违背了天翔的价值观和期望，导致信任的彻底崩塌，
+                  师徒关系难以修复。
+                </p>
+              </div>
+            </div>
+          </div>
+          
+          <div>
+            <h4 class="font-bold text-gray-800 mb-3 flex items-center">
+              <i class="fa fa-lightbulb-o text-primary mr-2"></i> 人物关系与主题探讨
+            </h4>
+            <div class="space-y-4">
+              <div class="p-4 bg-purple-50 rounded-lg">
+                <h5 class="font-bold text-primary mb-2">信任的建立与崩塌</h5>
+                <p class="text-gray-700">
+                  剧中天翔对师傅的信任建立在专业能力和帮助行为之上，但这种信任在面对道德考验时显得脆弱。
+                  这反映了现实中信任的复杂性：专业能力和善意行为可以建立信任，但真正的信任需要道德一致性的支撑。
+                </p>
+              </div>
+              <div class="p-4 bg-green-50 rounded-lg">
+                <h5 class="font-bold text-primary mb-2">价值观冲突与人物成长</h5>
+                <p class="text-gray-700">
+                  天翔与师傅的冲突本质上是价值观的冲突：天翔坚守原则和道德，而师傅则选择妥协和实用主义。
+                  这种冲突推动了天翔的成长，使他从一个依赖导师的新人，逐渐发展为一个有独立判断和价值观的成熟职场人。
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <div class="mt-8 p-6 bg-primary/5 rounded-lg border border-primary/20">
+          <h4 class="font-bold text-primary mb-3">短剧《高天天天翔》情绪设计的艺术价值</h4>
+          <p class="text-gray-700">
+            《高天天天翔》通过精心设计的情绪变化，成功塑造了立体的人物形象和引人深思的职场故事。
+            剧中天翔情绪的鲜明对比，不仅增强了戏剧张力，也深化了主题表达。
+            从情绪可视化分析可以看出，短剧在情绪设计上遵循了"建立-打破-重塑"的经典叙事结构，
+            通过情绪的起伏变化，让观众产生共鸣，同时引发对职场伦理和人性的思考。
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 页脚 -->
+  <footer class="bg-primary text-white py-6 border-t border-blue-800">
+    <div class="container mx-auto px-4">
+      <div class="flex flex-col md:flex-row justify-between items-center gap-4">
+        <div>
+          <p class="font-display text-lg">《高天天天翔》情绪可视化分析 | 基于Chart.js构建</p>
+          <p class="text-white/70 text-sm mt-1">© 2024 短剧情绪分析作业专用</p>
+        </div>
+        <div class="flex gap-4">
+          <a href="#" class="hover:text-blue-200 transition-colors text-xl"><i class="fa fa-github"></i></a>
+          <a href="#" class="hover:text-blue-200 transition-colors text-xl"><i class="fa fa-file-excel-o"></i></a>
+          <a href="#" class="hover:text-blue-200 transition-colors text-xl"><i class="fa fa-share-alt"></i></a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- 图表脚本 -->
+  <script>
+    document.addEventListener('DOMContentLoaded', function() {
+      // 1. 场景一数据：天翔情绪变化
+      const scene1Data = {
+        labels: ['开始', '业绩奖励', '失误暴露', '严厉批评', '力挽狂澜', '关系升华', '结束'],
+        datasets: [
+          {
+            label: '敬佩',
+            data: [2, 8, 5, 4, 9, 10, 10],
+            borderColor: '#3B82F6',
+            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+            tension: 0.4,
+            fill: true
+          },
+          {
+            label: '紧张/恐惧',
+            data: [1, 1, 8, 9, 3, 1, 1],
+            borderColor: '#F59E0B',
+            backgroundColor: 'rgba(245, 158, 11, 0.1)',
+            tension: 0.4,
+            fill: true
+          },
+          {
+            label: '信任',
+            data: [3, 6, 4, 3, 8, 10, 10],
+            borderColor: '#2563EB',
+            backgroundColor: 'rgba(37, 99, 235, 0.1)',
+            tension: 0.4,
+            fill: true
+          }
+        ]
+      };
+
+      // 2. 场景二数据：天翔情绪变化
+      const scene2Data = {
+        labels: ['开始', '发现问题', '内心挣扎', '向师傅汇报', '师傅的反应', '渐行渐远', '结束'],
+        datasets: [
+          {
+            label: '困惑',
+            data: [1, 7, 8, 6, 9, 7, 6],
+            borderColor: '#6B7280',
+            backgroundColor: 'rgba(107, 114, 128, 0.1)',
+            tension: 0.4,
+            fill: true
+          },
+          {
+            label: '信任',
+            data: [10, 8, 7, 8, 3, 2, 2],
+            borderColor: '#2563EB',
+            backgroundColor: 'rgba(37, 99, 235, 0.1)',
+            tension: 0.4,
+            fill: true
+          },
+          {
+            label: '失望',
+            data: [1, 2, 4, 3, 8, 9, 9],
+            borderColor: '#F97316',
+            backgroundColor: 'rgba(249, 115, 22, 0.1)',
+            tension: 0.4,
+            fill: true
+          }
+        ]
+      };
+
+      // 3. 对比数据：天翔对师傅的情绪变化
+      const comparisonData = {
+        labels: ['场景一开始', '业绩奖励', '严厉批评', '关系升华', '场景二开始', '发现问题', '向师傅汇报', '师傅的反应', '渐行渐远'],
+        datasets: [
+          {
+            label: '敬佩',
+            data: [2, 8, 4, 10, 10, 8, 7, 3, 2],
+            borderColor: '#3B82F6',
+            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+            tension: 0.4,
+            fill: true
+          },
+          {
+            label: '信任',
+            data: [3, 6, 3, 10, 10, 8, 8, 3, 2],
+            borderColor: '#2563EB',
+            backgroundColor: 'rgba(37, 99, 235, 0.1)',
+            tension: 0.4,
+            fill: true
+          },
+          {
+            label: '失望',
+            data: [1, 1, 5, 1, 1, 2, 3, 8, 9],
+            borderColor: '#F97316',
+            backgroundColor: 'rgba(249, 115, 22, 0.1)',
+            tension: 0.4,
+            fill: true
+          }
+        ]
+      };
+
+      // 4. 场景一情绪详情
+      const scene1Emotions = [
+        {
+          title: "业绩奖励",
+          description: "天翔因业绩优异获得师傅奖励，感到非常惊讶和感激，对师傅的敬佩之情油然而生。",
+          tags: ["惊讶", "感激", "敬佩"],
+          indicatorClass: "admiration"
+        },
+        {
+          title: "失误暴露",
+          description: "天翔发现自己的工作失误可能导致公司损失，感到紧张和恐惧，担心受到惩罚。",
+          tags: ["紧张", "恐惧", "愧疚"],
+          indicatorClass: "confusion"
+        },
+        {
+          title: "严厉批评",
+          description: "师傅对天翔的失误进行严厉批评，天翔感到害怕、羞愧和些许委屈。",
+          tags: ["害怕", "羞愧", "委屈"],
+          indicatorClass: "confusion"
+        },
+        {
+          title: "力挽狂澜",
+          description: "师傅成功挽回损失，天翔对师傅的专业能力深感敬佩，感激之情油然而生。",
+          tags: ["感激", "敬佩", "安心"],
+          indicatorClass: "trust"
+        },
+        {
+          title: "关系升华",
+          description: "天翔对师傅产生了完全的信任和敬佩，师徒关系更加紧密。",
+          tags: ["信任", "敬佩", "忠诚"],
+          indicatorClass: "trust"
+        }
+      ];
+
+      // 5. 场景二情绪详情
+      const scene2Emotions = [
+        {
+          title: "发现问题",
+          description: "天翔发现小周收取回扣的证据，感到惊讶和困惑，开始怀疑职场中的潜规则。",
+          tags: ["惊讶", "困惑", "怀疑"],
+          indicatorClass: "confusion"
+        },
+        {
+          title: "内心挣扎",
+          description: "天翔内心矛盾，一方面想揭发违规行为，另一方面又担心影响团队关系和自己的前途。",
+          tags: ["矛盾", "焦虑", "犹豫"],
+          indicatorClass: "confusion"
+        },
+        {
+          title: "向师傅汇报",
+          description: "天翔基于对师傅的信任，决定向师傅汇报问题，期待得到公正处理。",
+          tags: ["信任", "期待", "紧张"],
+          indicatorClass: "trust"
+        },
+        {
+          title: "师傅的反应",
+          description: "师傅轻描淡写地对待小周的违规行为，天翔感到惊讶、困惑和失望。",
+          tags: ["惊讶", "困惑", "失望"],
+          indicatorClass: "disappointment"
+        },
+        {
+          title: "渐行渐远",
+          description: "天翔对师傅的价值观感到失望，意识到两人之间的分歧，开始与师傅保持距离。",
+          tags: ["失望", "沮丧", "疏远"],
+          indicatorClass: "disappointment"
+        }
+      ];
+
+      // 6. 情绪转变动画描述
+      const animationDescriptions = [
+        "天翔最初对师傅充满敬佩，视其为榜样和导师。",
+        "在师傅的指导和帮助下，天翔的敬佩之情逐渐加深。",
+        "场景一结束时，天翔对师傅产生了完全的信任。",
+        "天翔发现小周的问题后，开始感到困惑和怀疑。",
+        "天翔向师傅汇报时，仍抱有信任和期待。",
+        "师傅的反应让天翔感到惊讶和困惑，信任开始动摇。",
+        "天翔意识到师傅与自己的价值观存在严重分歧，感到失望。",
+        "最终，天翔对师傅彻底失望，两人关系渐行渐远。"
+      ];
+
+      // 7. 创建场景一图表
+      const scene1Ctx = document.getElementById('scene1-chart').getContext('2d');
+      const scene1Chart = new Chart(scene1Ctx, {
+        type: 'line',
+        data: scene1Data,
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'top',
+              labels: {
+                font: { size: 12, family: 'Noto Sans SC' },
+                padding: 20
+              }
+            },
+            tooltip: {
+              mode: 'index',
+              intersect: false,
+              backgroundColor: '#1E40AF',
+              titleColor: '#FFFFFF',
+              bodyColor: '#FFFFFF',
+              borderColor: '#3B82F6',
+              borderWidth: 2,
+              padding: 12
+            },
+            title: {
+              display: true,
+              text: '场景一：天翔情绪变化',
+              color: '#1E40AF',
+              font: { size: 16, family: 'Montserrat', weight: 'bold' },
+              padding: { bottom: 20 }
+            }
+          },
+          scales: {
+            x: {
+              grid: { color: 'rgba(30, 64, 175, 0.1)' }
+            },
+            y: {
+              min: 0, max: 10,
+              grid: { color: 'rgba(30, 64, 175, 0.1)' },
+              ticks: {
+                callback: function(value) {
+                  return value + '/10';
+                }
+              }
+            }
+          },
+          animation: { duration: 2000, easing: 'easeOutQuart' }
+        }
+      });
+
+      // 8. 创建场景二图表
+      const scene2Ctx = document.getElementById('scene2-chart').getContext('2d');
+      const scene2Chart = new Chart(scene2Ctx, {
+        type: 'line',
+        data: scene2Data,
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'top',
+              labels: {
+                font: { size: 12, family: 'Noto Sans SC' },
+                padding: 20
+              }
+            },
+            tooltip: {
+              mode: 'index',
+              intersect: false,
+              backgroundColor: '#1E40AF',
+              titleColor: '#FFFFFF',
+              bodyColor: '#FFFFFF',
+              borderColor: '#3B82F6',
+              borderWidth: 2,
+              padding: 12
+            },
+            title: {
+              display: true,
+              text: '场景二：天翔情绪变化',
+              color: '#1E40AF',
+              font: { size: 16, family: 'Montserrat', weight: 'bold' },
+              padding: { bottom: 20 }
+            }
+          },
+          scales: {
+            x: {
+              grid: { color: 'rgba(30, 64, 175, 0.1)' }
+            },
+            y: {
+              min: 0, max: 10,
+              grid: { color: 'rgba(30, 64, 175, 0.1)' },
+              ticks: {
+                callback: function(value) {
+                  return value + '/10';
+                }
+              }
+            }
+          },
+          animation: { duration: 2000, easing: 'easeOutQuart' }
+        }
+      });
+
+      // 9. 创建对比图表
+      const comparisonCtx = document.getElementById('comparison-chart').getContext('2d');
+      const comparisonChart = new Chart(comparisonCtx, {
+        type: 'line',
+        data: comparisonData,
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'top',
+              labels: {
+                font: { size: 12, family: 'Noto Sans SC' },
+                padding: 20
+              }
+            },
+            tooltip: {
+              mode: 'index',
+              intersect: false,
+              backgroundColor: '#1E40AF',
+              titleColor: '#FFFFFF',
+              bodyColor: '#FFFFFF',
+              borderColor: '#3B82F6',
+              borderWidth: 2,
+              padding: 12
+            },
+            title: {
+              display: true,
+              text: '天翔对师傅情绪变化对比',
+              color: '#1E40AF',
+              font: { size: 16, family: 'Montserrat', weight: 'bold' },
+              padding: { bottom: 20 }
+            },
+            annotation: {
+              annotations: {
+                line1: {
+                  type: 'line',
+                  xMin: 4,
+                  xMax: 4,
+                  borderColor: '#1E40AF',
+                  borderWidth: 2,
+                  borderDash: [6, 6],
+                  label: {
+                    display: true,
+                    content: '场景转换',
+                    position: 'start'
+                  }
+                }
+              }
+            }
+          },
+          scales: {
+            x: {
+              grid: { color: 'rgba(30, 64, 175, 0.1)' }
+            },
+            y: {
+              min: 0, max: 10,
+              grid: { color: 'rgba(30, 64, 175, 0.1)' },
+              ticks: {
+                callback: function(value) {
+                  return value + '/10';
+                }
+              }
+            }
+          },
+          animation: { duration: 2000, easing: 'easeOutQuart' }
+        }
+      });
+
+      // 10. 图表下载功能
+      function downloadChart(containerId, fileName) {
+        const container = document.getElementById(containerId);
+        const originalStyle = container.style.cssText;
+        
+        // 临时放大容器，保证下载清晰度
+        container.style.width = '1200px';
+        container.style.height = '800px';
+        container.style.backgroundColor = '#FFFFFF';
+        
+        html2canvas(container, {
+          scale: 2,
+          useCORS: true,
+          logging: false,
+          backgroundColor: '#FFFFFF'
+        }).then(canvas => {
+          const link = document.createElement('a');
+          link.download = `${fileName}_${new Date().getTime()}.png`;
+          link.href = canvas.toDataURL('image/png');
+          link.click();
+          
+          // 恢复原始样式
+          container.style.cssText = originalStyle;
+        });
+      }
+
+      // 绑定下载按钮事件
+      document.getElementById('download-scene1').addEventListener('click', () => {
+        downloadChart('scene1-chart-container', '高天天天翔_场景一情绪分析');
+      });
+      document.getElementById('download-scene2').addEventListener('click', () => {
+        downloadChart('scene2-chart-container', '高天天天翔_场景二情绪分析');
+      });
+      document.getElementById('download-comparison').addEventListener('click', () => {
+        downloadChart('comparison-chart-container', '高天天天翔_情绪对比分析');
+      });
+
+      // 11. 重置图表事件
+      document.getElementById('reset-scene1').addEventListener('click', () => {
+        scene1Chart.update();
+        const container = document.getElementById('scene1-chart-container');
+        container.classList.add('animate-pulse');
+        setTimeout(() => container.classList.remove('animate-pulse'), 800);
+      });
+      document.getElementById('reset-scene2').addEventListener('click', () => {
+        scene2Chart.update();
+        const container = document.getElementById('scene2-chart-container');
+        container.classList.add('animate-pulse');
+        setTimeout(() => container.classList.remove('animate-pulse'), 800);
+      });
+      document.getElementById('reset-comparison').addEventListener('click', () => {
+        comparisonChart.update();
+        const container = document.getElementById('comparison-chart-container');
+        container.classList.add('animate-pulse');
+        setTimeout(() => container.classList.remove('animate-pulse'), 800);
+      });
+
+      // 12. 场景一情绪滑块
+      const scene1Slider = document.getElementById('scene1-emotion-slider');
+      const scene1Indicator = document.getElementById('scene1-emotion-indicator');
+      const scene1Title = document.getElementById('scene1-emotion-title');
+      const scene1Description = document.getElementById('scene1-emotion-description');
+      const scene1Tags = document.getElementById('scene1-emotion-tags');
+
+      scene1Slider.addEventListener('input', function() {
+        const value = parseInt(this.value);
+        let index;
+        
+        if (value < 20) index = 0;
+        else if (value < 40) index = 1;
+        else if (value < 60) index = 2;
+        else if (value < 80) index = 3;
+        else index = 4;
+        
+        // 更新指示器样式
+        scene1Indicator.className = 'emotion-indicator ' + scene1Emotions[index].indicatorClass;
+        
+        // 更新内容
+        scene1Title.textContent = scene1Emotions[index].title;
+        scene1Description.textContent = scene1Emotions[index].description;
+        
+        // 更新标签
+        scene1Tags.innerHTML = '';
+        scene1Emotions[index].tags.forEach(tag => {
+          const span = document.createElement('span');
+          span.className = 'emotion-badge bg-blue-100 text-blue-800';
+          span.textContent = tag;
+          scene1Tags.appendChild(span);
+        });
+      });
+
+      // 13. 场景二情绪滑块
+      const scene2Slider = document.getElementById('scene2-emotion-slider');
+      const scene2Indicator = document.getElementById('scene2-emotion-indicator');
+      const scene2Title = document.getElementById('scene2-emotion-title');
+      const scene2Description = document.getElementById('scene2-emotion-description');
+      const scene2Tags = document.getElementById('scene2-emotion-tags');
+
+      scene2Slider.addEventListener('input', function() {
+        const value = parseInt(this.value);
+        let index;
+        
+        if (value < 20) index = 0;
+        else if (value < 40) index = 1;
+        else if (value < 60) index = 2;
+        else if (value < 80) index = 3;
+        else index = 4;
+        
+        // 更新指示器样式
+        scene2Indicator.className = 'emotion-indicator ' + scene2Emotions[index].indicatorClass;
+        
+        // 更新内容
+        scene2Title.textContent = scene2Emotions[index].title;
+        scene2Description.textContent = scene2Emotions[index].description;
+        
+        // 更新标签
+        scene2Tags.innerHTML = '';
+        scene2Emotions[index].tags.forEach(tag => {
+          const span = document.createElement('span');
+          span.className = 'emotion-badge bg-orange-100 text-orange-800';
+          span.textContent = tag;
+          scene2Tags.appendChild(span);
+        });
+      });
+
+      // 14. 情绪转变动画
+      const playButton = document.getElementById('play-animation');
+      const emotionPoint = document.getElementById('emotion-point');
+      const animationDescription = document.getElementById('animation-description');
+      let animationInterval;
+      let animationStep = 0;
+
+      playButton.addEventListener('click', function() {
+        // 重置动画
+        clearInterval(animationInterval);
+        animationStep = 0;
+        emotionPoint.style.left = '10%';
+        animationDescription.textContent = animationDescriptions[0];
+        
+        // 开始动画
+        playButton.innerHTML = '<i class="fa fa-pause"></i> 暂停情绪转变动画';
+        playButton.disabled = true;
+        
+        animationInterval = setInterval(() => {
+          animationStep++;
+          
+          if (animationStep >= animationDescriptions.length) {
+            clearInterval(animationInterval);
+            playButton.innerHTML = '<i class="fa fa-play"></i> 播放情绪转变动画';
+            playButton.disabled = false;
+            return;
+          }
+          
+          // 更新位置和描述
+          const position = 10 + (animationStep * 11.4); // 10% 到 90%，分7步
+          emotionPoint.style.left = position + '%';
+          animationDescription.textContent = animationDescriptions[animationStep];
+          
+        }, 2000); // 每2秒一步
+      });
+
+      // 15. 平滑滚动
+      document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+        anchor.addEventListener('click', (e) => {
+          e.preventDefault();
+          document.querySelector(anchor.getAttribute('href')).scrollIntoView({ behavior: 'smooth' });
+        });
+      });
+
+      // 16. 图表动画
+      const chartAnimateElements = document.querySelectorAll('.chart-animate');
+      
+      const observer = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('visible');
+          }
+        });
+      }, { threshold: 0.1 });
+      
+      chartAnimateElements.forEach(el => {
+        observer.observe(el);
+      });
+    });
+  </script>
+</body>
+</html>
